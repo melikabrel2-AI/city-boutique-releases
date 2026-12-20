@@ -1,0 +1,50 @@
+# Prend un APK déjà construit chez Expo et le publie en « Release ».
+# Lancé à la main, par le propriétaire du dépôt seulement.
+name: Publier un APK
+run-name: ${{ inputs.app }} ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Application
+        type: choice
+        options: [caisse, patron]
+        required: true
+      version:
+        description: Version (ex. 1.0.3)
+        required: true
+      url:
+        description: Adresse de l'APK chez Expo
+        required: true
+      notes:
+        description: Nouveautés
+        required: true
+permissions:
+  contents: write
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP: ${{ inputs.app }}
+      VERSION: ${{ inputs.version }}
+      URL: ${{ inputs.url }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Télécharger et contrôler l'APK
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$URL" =~ ^https://expo\.dev/artifacts/eas/[A-Za-z0-9_-]+\.apk$ ]]
+          f="city-$APP-$VERSION.apk"
+          curl -fL --retry 3 -o "$f" "$URL"
+          aapt2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          "$aapt2" dump badging "$f" > infos.txt
+          head -n 1 infos.txt
+          grep -q "^package: name='com.complexcity.$APP' .*versionName='$VERSION'" infos.txt
+      - name: Publier
+        run: |
+          set -euo pipefail
+          gh release create "$APP-v$VERSION" "city-$APP-$VERSION.apk" --target "$GITHUB_SHA" --title "City ${APP^} $VERSION" --notes "$NOTES"
